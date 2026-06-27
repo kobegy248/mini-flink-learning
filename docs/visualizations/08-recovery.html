@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recovery 可视化</title>
+  <style>
+    body { margin: 0; font-family: Arial, "Microsoft YaHei", sans-serif; background: #f8f9f9; color: #17202a; }
+    main { max-width: 900px; margin: 0 auto; padding: 24px; }
+    .state { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+    .box { background: #fff; border: 1px solid #d7dbdd; border-radius: 8px; padding: 16px; min-height: 120px; }
+    .bad { background: #fadbd8; }
+    .good { background: #d5f5e3; }
+    button { border: 0; border-radius: 8px; background: #1f618d; color: #fff; padding: 10px 16px; cursor: pointer; margin-top: 16px; }
+    .muted { color: #5d6d7e; line-height: 1.7; }
+    @media (max-width: 760px) { .state { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Recovery：从 checkpoint 恢复</h1>
+  <p class="muted">失败并不可怕，关键是恢复到一致的状态。</p>
+  <div class="state" id="state"></div>
+  <p class="muted" id="explain"></p>
+  <button id="next">下一步</button>
+  <button id="reset">重置</button>
+</main>
+<script>
+  const stages = [
+    ["运行中", "keyed_count: a=2, b=1", "good", "任务正常处理事件，并完成 checkpoint。"],
+    ["失败", "StateBackend 被清空", "bad", "如果没有 checkpoint，历史状态就丢了。"],
+    ["恢复", "从 checkpoint 恢复 a=2, b=1", "good", "恢复后继续处理，而不是从空状态开始。"]
+  ];
+  let i = 0;
+  function render() {
+    document.getElementById("state").innerHTML = stages.map((stage, idx) => `<div class="box ${idx === i ? stage[2] : ""}"><h2>${stage[0]}</h2><p>${idx <= i ? stage[1] : "等待中"}</p></div>`).join("");
+    document.getElementById("explain").textContent = stages[i][3];
+  }
+  function next() { if (i < stages.length - 1) i += 1; render(); }
+  function reset() { i = 0; render(); }
+  document.getElementById("next").addEventListener("click", next);
+  document.getElementById("reset").addEventListener("click", reset);
+  reset();
+</script>
+</body>
+</html>

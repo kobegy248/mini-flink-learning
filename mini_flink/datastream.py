@@ -4,6 +4,7 @@ from typing import Any, Generic, TypeVar
 
 from mini_flink.event import Event
 from mini_flink.event import WindowResult
+from mini_flink.sink import CollectSink
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -105,6 +106,16 @@ class DataStream(Generic[T]):
     def execute_and_collect(self) -> list[T]:
         return list(self._execute())
 
+    def execute_to_sink(self, sink: CollectSink[T], transaction_id: int = 1) -> None:
+        sink.begin_transaction(transaction_id)
+        try:
+            for value in self._execute():
+                sink.invoke(transaction_id, value)
+        except Exception:
+            sink.abort(transaction_id)
+            raise
+        sink.commit(transaction_id)
+
     def lineage(self) -> list[str]:
         if self._parent is None:
             return [self._operation]
@@ -128,7 +139,7 @@ class KeyedStream(Generic[K, T]):
     key_selector: Callable[[T], K]
 
     def count(self) -> DataStream[tuple[K, int]]:
-        namespace = f"count:{id(self)}"
+        namespace = "keyed_count"
 
         def operator(values: Iterable[T]) -> Iterator[tuple[K, int]]:
             backend = self.stream.environment.state_backend
@@ -146,7 +157,7 @@ class KeyedStream(Generic[K, T]):
         )
 
     def reduce(self, function: Callable[[T, T], T]) -> DataStream[tuple[K, T]]:
-        namespace = f"reduce:{id(self)}"
+        namespace = "keyed_reduce"
 
         def operator(values: Iterable[T]) -> Iterator[tuple[K, T]]:
             backend = self.stream.environment.state_backend
@@ -168,6 +179,11 @@ class KeyedStream(Generic[K, T]):
         if size <= 0:
             raise ValueError("window size must be positive")
         return WindowedStream(self.stream, self.key_selector, size)
+
+    def tumbling_window_with_watermark(self, size: int) -> "WatermarkWindowedStream[K, T]":
+        if size <= 0:
+            raise ValueError("window size must be positive")
+        return WatermarkWindowedStream(self.stream, self.key_selector, size)
 
 
 @dataclass(frozen=True)
@@ -205,4 +221,66 @@ class WindowedStream(Generic[K, T]):
             parent=self.stream,
             operator=operator,
             operation="tumbling_window_sum",
+        )
+
+
+@dataclass(frozen=True)
+class WatermarkWindowedStream(Generic[K, T]):
+    stream: DataStream[Event[T]]
+    key_selector: Callable[[T], K]
+    size: int
+
+    def sum(self, value_selector: Callable[[T], V]) -> DataStream[WindowResult[K, V]]:
+        def operator(values: Iterable[Event[T]]) -> Iterator[WindowResult[K, V]]:
+            windows: dict[tuple[K, int], V] = {}
+            emitted: set[tuple[K, int]] = set()
+            backend = self.stream.environment.state_backend
+
+            for event in values:
+                key = self.key_selector(event.value)
+                start = (event.timestamp // self.size) * self.size
+                window_key = (key, start)
+                if window_key not in emitted:
+                    if window_key not in windows:
+                        windows[window_key] = value_selector(event.value)
+                    else:
+                        windows[window_key] = windows[window_key] + value_selector(
+                            event.value
+                        )
+
+                watermark = backend.get("watermarks", "current")
+                if watermark is None:
+                    continue
+
+                ready = [
+                    candidate
+                    for candidate in windows
+                    if candidate not in emitted and candidate[1] + self.size <= watermark
+                ]
+                for ready_key in sorted(ready, key=lambda item: (item[1], str(item[0]))):
+                    emitted.add(ready_key)
+                    ready_key_value, ready_start = ready_key
+                    yield WindowResult(
+                        key=ready_key_value,
+                        start=ready_start,
+                        end=ready_start + self.size,
+                        value=windows[ready_key],
+                    )
+
+            for ready_key in sorted(windows, key=lambda item: (item[1], str(item[0]))):
+                if ready_key in emitted:
+                    continue
+                ready_key_value, ready_start = ready_key
+                yield WindowResult(
+                    key=ready_key_value,
+                    start=ready_start,
+                    end=ready_start + self.size,
+                    value=windows[ready_key],
+                )
+
+        return DataStream(
+            environment=self.stream.environment,
+            parent=self.stream,
+            operator=operator,
+            operation="watermark_tumbling_window_sum",
         )

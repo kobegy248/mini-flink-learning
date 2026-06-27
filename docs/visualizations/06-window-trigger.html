@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Window Trigger 可视化</title>
+  <style>
+    body { margin: 0; font-family: Arial, "Microsoft YaHei", sans-serif; background: #f8f9f9; color: #17202a; }
+    main { max-width: 980px; margin: 0 auto; padding: 24px; }
+    .panel { background: #fff; border: 1px solid #d7dbdd; border-radius: 8px; padding: 16px; margin-top: 16px; }
+    .windows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .window { border: 1px solid #d7dbdd; border-radius: 8px; padding: 12px; min-height: 110px; background: #eaf2f8; }
+    .window.ready { background: #d5f5e3; border-color: #58d68d; }
+    .event { display: inline-block; margin: 4px; padding: 6px 8px; border-radius: 6px; background: #fef5e7; border: 1px solid #f5cba7; }
+    button { border: 0; border-radius: 8px; background: #1f618d; color: #fff; padding: 10px 16px; cursor: pointer; }
+    .muted { color: #5d6d7e; line-height: 1.7; }
+    @media (max-width: 760px) { .windows { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Window Trigger：watermark 关闭窗口</h1>
+  <p class="muted">窗口大小为 10，允许乱序为 0。watermark 到达窗口 end 时，该窗口可以输出。</p>
+  <section class="panel"><div class="windows" id="windows"></div></section>
+  <section class="panel">
+    <p class="muted" id="explain">还没有事件。</p>
+    <button id="next">下一步</button>
+    <button id="reset">重置</button>
+  </section>
+</main>
+<script>
+  const events = [{t:1,v:10}, {t:4,v:5}, {t:12,v:7}, {t:21,v:3}];
+  let i = 0, watermark = null, windows = {};
+  function render(message) {
+    document.getElementById("explain").textContent = message;
+    document.getElementById("windows").innerHTML = [0,10,20].map(start => {
+      const items = windows[start] || [];
+      const sum = items.reduce((a,b) => a + b.v, 0);
+      const ready = watermark !== null && start + 10 <= watermark;
+      return `<div class="window ${ready ? "ready" : ""}"><h2>[${start}, ${start + 10})</h2><div>${items.map(e => `<span class="event">t=${e.t}, ${e.v}</span>`).join("")}</div><p>sum=${sum}</p><p>watermark=${watermark ?? "-"}</p></div>`;
+    }).join("");
+  }
+  function next() {
+    if (i >= events.length) { render("所有事件处理完成。最后一个窗口在流结束时输出。"); return; }
+    const e = events[i++];
+    const start = Math.floor(e.t / 10) * 10;
+    windows[start] = windows[start] || [];
+    windows[start].push(e);
+    watermark = e.t;
+    const closed = [0,10,20].filter(s => s + 10 <= watermark);
+    render(`事件时间 ${e.t} 到达，watermark=${watermark}。可关闭窗口：${closed.length ? closed.map(s => `[${s}, ${s+10})`).join(", ") : "暂无"}。`);
+  }
+  function reset() { i = 0; watermark = null; windows = {}; render("还没有事件。"); }
+  document.getElementById("next").addEventListener("click", next);
+  document.getElementById("reset").addEventListener("click", reset);
+  reset();
+</script>
+</body>
+</html>

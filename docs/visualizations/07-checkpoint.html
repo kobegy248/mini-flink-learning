@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkpoint 可视化</title>
+  <style>
+    body { margin: 0; font-family: Arial, "Microsoft YaHei", sans-serif; background: #f7f9fb; color: #17202a; }
+    main { max-width: 900px; margin: 0 auto; padding: 24px; }
+    .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+    .box { border: 1px solid #d7dbdd; border-radius: 8px; background: #fff; padding: 16px; min-height: 110px; }
+    .active { background: #d5f5e3; border-color: #58d68d; }
+    button { border: 0; border-radius: 8px; background: #1f618d; color: #fff; padding: 10px 16px; cursor: pointer; margin-top: 16px; }
+    .muted { color: #5d6d7e; line-height: 1.7; }
+    @media (max-width: 760px) { .flow { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Checkpoint：保存一致的状态快照</h1>
+  <p class="muted">点击下一步，观察一次 checkpoint 如何从发起、保存状态到完成。</p>
+  <div class="flow" id="flow"></div>
+  <p class="muted" id="explain"></p>
+  <button id="next">下一步</button>
+  <button id="reset">重置</button>
+</main>
+<script>
+  const steps = [
+    ["Coordinator", "发起 checkpoint #1"],
+    ["Source", "记录输入位置 offset=3"],
+    ["StateBackend", "保存 keyed_count: a=2, b=1"],
+    ["CheckpointStore", "checkpoint #1 完成"]
+  ];
+  let i = 0;
+  function render() {
+    document.getElementById("flow").innerHTML = steps.map((s, idx) => `<div class="box ${idx < i ? "active" : ""}"><h2>${s[0]}</h2><p>${idx < i ? s[1] : "等待中"}</p></div>`).join("");
+    document.getElementById("explain").textContent = i === 0 ? "还没有 checkpoint。" : steps[i - 1][1];
+  }
+  function next() { if (i < steps.length) i += 1; render(); }
+  function reset() { i = 0; render(); }
+  document.getElementById("next").addEventListener("click", next);
+  document.getElementById("reset").addEventListener("click", reset);
+  reset();
+</script>
+</body>
+</html>

@@ -16,10 +16,14 @@
 - `StreamExecutionEnvironment` 是入口，负责创建 Source DataStream，并持有 `StateBackend`。
 - `DataStream` 记录 source、parent 和 operator，`map` / `filter` / `flat_map` 不立即计算，而是返回新的 DataStream。
 - `execute_and_collect()` 在本地顺序执行整条流，用来学习 Operator 链如何处理事件。
+- `execute_to_sink()` 用 `CollectSink` 演示事务型 Sink 提交。
 - `key_by()` 返回 `KeyedStream`，后续 keyed operator 可以按 key 保存状态。
 - `StateBackend` 用字典模拟 Flink keyed state，并提供 `snapshot()` / `restore()` 学习 checkpoint。
+- `CheckpointStore` 保存由 `StreamExecutionEnvironment.checkpoint()` 发起的快照，`restore_checkpoint()` 用于恢复。
+- `CollectSink` 用事务 id 模拟 exactly-once sink：同一事务只提交一次，失败时 abort pending 输出。
 - `assign_timestamps()` 把普通 value 包装成 `Event(value, timestamp)`。
-- `tumbling_window(size)` 按事件时间切窗口，`sum()` 输出 `WindowResult`。
+- `with_watermarks()` 会推进 watermark、记录 watermark 历史，并记录事件时间落后于当前 watermark 的迟到事件。
+- `tumbling_window(size)` 按事件时间切窗口，`tumbling_window_with_watermark(size)` 演示 watermark 触发窗口输出。
 
 ## 常用命令
 

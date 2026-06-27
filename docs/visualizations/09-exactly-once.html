@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exactly Once Sink 可视化</title>
+  <style>
+    body { margin: 0; font-family: Arial, "Microsoft YaHei", sans-serif; background: #f7f9fb; color: #17202a; }
+    main { max-width: 900px; margin: 0 auto; padding: 24px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+    .box { background: #fff; border: 1px solid #d7dbdd; border-radius: 8px; padding: 16px; min-height: 150px; }
+    .record { display: inline-block; margin: 4px; padding: 6px 8px; border-radius: 6px; background: #eaf2f8; }
+    button { border: 0; border-radius: 8px; background: #1f618d; color: #fff; padding: 10px 16px; cursor: pointer; margin-top: 16px; }
+    .muted { color: #5d6d7e; line-height: 1.7; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Exactly Once：同一事务只提交一次</h1>
+  <p class="muted">同一个 transaction id 重试时，CollectSink 不会重复提交结果。</p>
+  <div class="grid">
+    <div class="box"><h2>当前事务</h2><div id="txn"></div></div>
+    <div class="box"><h2>已提交结果</h2><div id="committed"></div></div>
+  </div>
+  <p class="muted" id="explain"></p>
+  <button id="next">下一步</button>
+  <button id="reset">重置</button>
+</main>
+<script>
+  const steps = [
+    {id:100, values:[10,20,30], commit:true, text:"事务 100 第一次提交，结果生效。"},
+    {id:100, values:[10,20,30], commit:false, text:"事务 100 重试提交，因为已经提交过，所以不会重复写。"},
+    {id:101, values:[10,20,30], commit:true, text:"事务 101 是新事务，可以提交新结果。"}
+  ];
+  let i = 0, committed = [];
+  function render(txn = null, text = "还没有事务。") {
+    document.getElementById("txn").innerHTML = txn ? `<p>transaction=${txn.id}</p>${txn.values.map(v => `<span class="record">${v}</span>`).join("")}` : "等待中";
+    document.getElementById("committed").innerHTML = committed.map(v => `<span class="record">${v}</span>`).join("") || "暂无";
+    document.getElementById("explain").textContent = text;
+  }
+  function next() {
+    if (i >= steps.length) { render(null, "处理完成。Exactly-once 的目标是让结果对外只生效一次。"); return; }
+    const step = steps[i++];
+    if (step.commit) committed = committed.concat(step.values);
+    render(step, step.text);
+  }
+  function reset() { i = 0; committed = []; render(); }
+  document.getElementById("next").addEventListener("click", next);
+  document.getElementById("reset").addEventListener("click", reset);
+  reset();
+</script>
+</body>
+</html>

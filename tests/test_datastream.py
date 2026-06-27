@@ -1,3 +1,4 @@
+from mini_flink import CollectSink
 from mini_flink import Event
 from mini_flink import StreamExecutionEnvironment
 from mini_flink import WindowResult
@@ -152,3 +153,75 @@ def test_state_backend_snapshot_and_restore():
 
     env.restore(snapshot)
     assert env.state_backend.get(namespace, "a") == 2
+
+
+def test_environment_checkpoint_store_restores_latest_state():
+    env = StreamExecutionEnvironment()
+    stream = env.from_collection(["a", "b", "a"]).key_by(lambda value: value).count()
+
+    assert stream.execute_and_collect() == [("a", 1), ("b", 1), ("a", 2)]
+    checkpoint_id = env.checkpoint()
+
+    env.state_backend.clear()
+    assert env.state_backend.namespaces() == []
+
+    env.restore_checkpoint(checkpoint_id)
+    assert env.state_backend.get("keyed_count", "a") == 2
+    assert env.state_backend.get("keyed_count", "b") == 1
+
+
+def test_watermark_window_emits_ready_windows_before_end_of_stream():
+    env = StreamExecutionEnvironment()
+    events = [
+        {"user": "u1", "amount": 10, "timestamp": 1},
+        {"user": "u1", "amount": 5, "timestamp": 4},
+        {"user": "u1", "amount": 7, "timestamp": 12},
+        {"user": "u1", "amount": 3, "timestamp": 21},
+    ]
+
+    result = (
+        env.from_collection(events)
+        .assign_timestamps(lambda row: row["timestamp"])
+        .with_watermarks(max_out_of_orderness=0)
+        .key_by(lambda row: row["user"])
+        .tumbling_window_with_watermark(size=10)
+        .sum(lambda row: row["amount"])
+        .execute_and_collect()
+    )
+
+    assert result == [
+        WindowResult(key="u1", start=0, end=10, value=15),
+        WindowResult(key="u1", start=10, end=20, value=7),
+        WindowResult(key="u1", start=20, end=30, value=3),
+    ]
+
+
+def test_collect_sink_commits_each_transaction_once():
+    env = StreamExecutionEnvironment()
+    sink = CollectSink()
+    stream = env.from_collection([1, 2, 3]).map(lambda value: value * 10)
+
+    stream.execute_to_sink(sink, transaction_id=100)
+    stream.execute_to_sink(sink, transaction_id=100)
+    stream.execute_to_sink(sink, transaction_id=101)
+
+    assert sink.values() == [10, 20, 30, 10, 20, 30]
+
+
+def test_collect_sink_aborts_failed_transaction():
+    env = StreamExecutionEnvironment()
+    sink = CollectSink()
+
+    def fail_on_two(value):
+        if value == 2:
+            raise RuntimeError("boom")
+        return value
+
+    stream = env.from_collection([1, 2, 3]).map(fail_on_two)
+
+    try:
+        stream.execute_to_sink(sink, transaction_id=1)
+    except RuntimeError:
+        pass
+
+    assert sink.values() == []
